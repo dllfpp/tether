@@ -30,6 +30,7 @@ import {
   CLAUDE_ULTRACODE_EFFORT
 } from '@/modules/providers/list/claude/claude-models.provider.js';
 import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
+import { resolveLocalModel } from '@/shared/local-model.js';
 import {
   createNotificationEvent,
   notifyBackgroundWorkCompleted,
@@ -355,11 +356,18 @@ function mapCliOptionsToSDK(options: AnyRecord = {}) {
 
   sdkOptions.model = options.model || CLAUDE_PREDEFINED_MODELS.DEFAULT;
 
-  applyClaudeEffort(sdkOptions, resolveClaudeEffort(
-    sdkOptions.model,
-    effort,
-    options.effortModels || CLAUDE_PREDEFINED_MODELS,
-  ));
+  // CloudCLI live: a local Ollama model runs against Ollama, without Claude effort levels.
+  const local = resolveLocalModel(sdkOptions.model);
+  if (local) {
+    sdkOptions.model = local.model;
+    sdkOptions.env = { ...sdkOptions.env, ...local.env };
+  } else {
+    applyClaudeEffort(sdkOptions, resolveClaudeEffort(
+      sdkOptions.model,
+      effort,
+      options.effortModels || CLAUDE_PREDEFINED_MODELS,
+    ));
+  }
 
   sdkOptions.systemPrompt = {
     type: 'preset',

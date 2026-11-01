@@ -1,5 +1,7 @@
+import { resolveLocalModel } from '@/shared/local-model.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 import pty, { type IPty } from 'node-pty';
@@ -214,10 +216,11 @@ export function deliverToJob(input: {
     let viaAgentView = false;
     for (let attempt = 1; attempt <= ATTACH_ATTEMPTS; attempt += 1) {
       result = await attachAndPaste(jobId, text, input.cwd, input.transcriptPath, viaAgentView);
-      if (!result.delivered && result.homeNotTrusted && !viaAgentView) {
+      if (!result.delivered && (result.homeNotTrusted || result.cannotStart) && !viaAgentView) {
         // A job in the home folder cannot be woken by `claude attach`: Claude
-        // Code trusts the home one interactive session at a time. Agent view
-        // can (it asks for that trust), so the next attempt goes through it.
+        // Code trusts the home one interactive session at a time. Nor can a
+        // job that ended its turn as failed ("Session … can't start"). Agent
+        // view opens both, so the next attempt goes through it.
         viaAgentView = true;
         attempt -= 1;
         continue;
@@ -235,7 +238,27 @@ export function deliverToJob(input: {
   });
 }
 
-type AttachAttempt = { delivered: boolean; error: string | null; pasted: boolean; homeNotTrusted?: boolean };
+/**
+ * What agent view's search finds a job by: its name, or for a job without one
+ * the start of its first prompt, which agent view shows as its title (the
+ * search does not match job ids). Null when the job has neither.
+ */
+async function agentViewSearchText(jobId: string): Promise<string | null> {
+  const name = liveSessionsService.list().find((entry) => entry.jobId === jobId)?.name;
+  if (name) return name;
+  try {
+    const state = JSON.parse(await fs.readFile(path.join(os.homedir(), '.claude', 'jobs', jobId, 'state.json'), 'utf8')) as { name?: unknown; intent?: unknown };
+    if (typeof state.name === 'string' && state.name.trim()) return state.name.trim();
+    if (typeof state.intent !== 'string') return null;
+    const firstLine = state.intent.trim().split('\n')[0].replace(/\s+/g, ' ');
+    // A few words are enough to find it; a cut word would still match as a prefix.
+    return firstLine.slice(0, 30).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+type AttachAttempt = { delivered: boolean; error: string | null; pasted: boolean; homeNotTrusted?: boolean; cannotStart?: boolean };
 
 /**
  * In agent view (already past the folder question): find the job by its name
@@ -265,9 +288,9 @@ async function attachAndPaste(
   viaAgentView = false,
 ): Promise<AttachAttempt> {
   {
-    const jobName = liveSessionsService.list().find((entry) => entry.jobId === jobId)?.name ?? null;
+    const jobName = viaAgentView ? await agentViewSearchText(jobId) : null;
     if (viaAgentView && !jobName) {
-      return { delivered: false, error: 'The job has no name to find it in agent view.', pasted: false };
+      return { delivered: false, error: 'The job has neither a name nor a first prompt to find it in agent view.', pasted: false };
     }
     const sizeBefore = await fileSize(transcriptPath);
     let screen = '';
@@ -306,13 +329,15 @@ async function attachAndPaste(
       const ready = await waitForAttachReady(() => lastOutputAt, () => screen, () => exited, startedAt, term);
       if (!ready) {
         const homeNotTrusted = compactScreen(screen).includes('Workspacenottrusted');
+        const cannotStart = compactScreen(screen).includes("can'tstart");
         return {
           delivered: false,
           error: exited
-            ? `claude attach exited before the session was ready${homeNotTrusted ? ' (home folder not trusted)' : ''}.`
+            ? `claude attach exited before the session was ready${homeNotTrusted ? ' (home folder not trusted)' : cannotStart ? ' (the job ended as failed)' : ''}.`
             : `The job did not wake up within ${RENDER_MAX_WAIT_MS / 1000} s (screen: …${compactScreen(screen).slice(-160)}).`,
           pasted: false,
           homeNotTrusted,
+          cannotStart,
         };
       }
       if (viaAgentView && !(await isJobAwake(jobId))) {
@@ -433,10 +458,14 @@ export async function startJobFromAgentView(input: {
   const known = new Set(liveSessionsService.list().map((entry) => entry.sessionId));
 
   const args = ['agents'];
-  if (input.model && SAFE_MODEL_OPTION.test(input.model)) {
+  // A local Ollama model: its name, and settings that point the job at Ollama.
+  const local = resolveLocalModel(input.model);
+  if (local) {
+    args.push('--model', local.model, '--settings', JSON.stringify({ env: local.env }));
+  } else if (input.model && SAFE_MODEL_OPTION.test(input.model)) {
     args.push('--model', input.model);
   }
-  if (input.effort && SAFE_MODEL_OPTION.test(input.effort)) {
+  if (!local && input.effort && SAFE_MODEL_OPTION.test(input.effort)) {
     args.push('--effort', input.effort);
   }
 
