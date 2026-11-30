@@ -34,6 +34,8 @@ export type ReasoningProps = {
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   duration?: number;
+  /** False keeps it open once streaming ends (the "always expanded" preference). */
+  autoClose?: boolean;
 } & React.HTMLAttributes<HTMLDivElement>;
 
 /** Discloses an assistant turn's reasoning text; used by MessageComponent. */
@@ -45,6 +47,7 @@ export const Reasoning = React.memo<ReasoningProps>(
     defaultOpen,
     onOpenChange,
     duration: durationProp,
+    autoClose = true,
     children,
     ...props
   }) => {
@@ -96,14 +99,14 @@ export const Reasoning = React.memo<ReasoningProps>(
 
     // Auto-close after streaming ends
     React.useEffect(() => {
-      if (hasEverStreamedRef.current && !isStreaming && isOpen && !hasAutoClosed) {
+      if (autoClose && hasEverStreamedRef.current && !isStreaming && isOpen && !hasAutoClosed) {
         const timer = setTimeout(() => {
           setIsOpen(false);
           setHasAutoClosed(true);
         }, AUTO_CLOSE_DELAY);
         return () => clearTimeout(timer);
       }
-    }, [isStreaming, isOpen, setIsOpen, hasAutoClosed]);
+    }, [autoClose, isStreaming, isOpen, setIsOpen, hasAutoClosed]);
 
     const contextValue = React.useMemo(
       () => ({ duration, isOpen, isStreaming, setIsOpen }),

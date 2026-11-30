@@ -58,8 +58,12 @@ export function isToolGroupItem(item: MessageListItem): item is ToolGroupItem {
 
 // An agent's or a workflow's row is its whole card — status, timeline, result —
 // so it never folds into a collapsed run with its neighbours.
+// CloudCLI live: a question or a plan is answered on its own card; folded into
+// a collapsed run (two questions in a row) the open one was hidden.
+const NEVER_GROUPED_TOOLS = new Set(['Workflow', 'AskUserQuestion', 'ExitPlanMode', 'exit_plan_mode']);
+
 function isGroupableToolMessage(message: ChatMessage): message is ChatMessage & { toolName: string } {
-  return Boolean(message.isToolUse && message.toolName && !message.isSubagentContainer && message.toolName !== 'Workflow');
+  return Boolean(message.isToolUse && message.toolName && !message.isSubagentContainer && !NEVER_GROUPED_TOOLS.has(message.toolName));
 }
 
 // Messages that render nothing (e.g. reasoning hidden when showThinking is off)

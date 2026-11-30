@@ -65,12 +65,16 @@ function QuickSettingsPanelView({ selectedProject, onInsertCommand }: QuickSetti
   const quickSettingsPreferences = useMemo<QuickSettingsPreferences>(() => ({
     showRawParameters: preferences.showRawParameters,
     showThinking: preferences.showThinking,
+    expandThinking: preferences.expandThinking,
+    completionSound: preferences.completionSound,
     sendByCtrlEnter: preferences.sendByCtrlEnter,
     voiceEnabled: preferences.voiceEnabled,
   }), [
     preferences.sendByCtrlEnter,
     preferences.showRawParameters,
     preferences.showThinking,
+    preferences.expandThinking,
+    preferences.completionSound,
     preferences.voiceEnabled,
   ]);
 

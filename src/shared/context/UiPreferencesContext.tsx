@@ -76,6 +76,11 @@ export function UiPreferencesProvider({ children }: { children: ReactNode }) {
  * Reads the UI preferences. Components that only write should use
  * useSetUiPreference instead, so a toggle does not re-render them.
  */
+/** The preferences, or null outside the provider (exports, isolated renders). */
+export function useOptionalUiPreferences(): UiPreferences | null {
+  return useContext(UiPreferencesStateContext);
+}
+
 export function useUiPreferences(): UiPreferences {
   const preferences = useContext(UiPreferencesStateContext);
   if (!preferences) {

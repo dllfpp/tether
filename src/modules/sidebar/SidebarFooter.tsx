@@ -138,50 +138,52 @@ export default function SidebarFooter({
         </div>
       )}
 
-      {/* Mobile Report Issue */}
-      <div className="px-3 pt-3 md:hidden">
+      {/* CloudCLI live: compact phone footer, one row of actions and one line of
+          credits, so the list keeps the height. */}
+      <div className="flex gap-2 px-3 pt-2 md:hidden">
         <a
           href={GITHUB_ISSUES_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex h-10 w-full items-center gap-3 rounded-xl bg-muted/40 px-3.5 transition-all hover:bg-muted/60 active:scale-[0.98]"
+          className="flex h-9 flex-1 items-center justify-center gap-2 rounded-xl bg-muted/40 px-3 transition-all hover:bg-muted/60 active:scale-[0.98]"
         >
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-background/80">
-            <Bug className="h-4 w-4 text-muted-foreground" />
-          </div>
-          <span className="text-sm font-normal text-foreground">{t('actions.reportIssue')}</span>
+          <Bug className="h-4 w-4 text-muted-foreground" />
+          <span className="truncate text-sm font-normal text-foreground">{t('actions.reportIssue')}</span>
         </a>
-      </div>
-
-      {/* Mobile settings */}
-      <div className="px-3 pb-3 pt-2 md:hidden">
         <button
-          className="flex h-10 w-full items-center gap-3 rounded-xl bg-muted/40 px-3.5 transition-all hover:bg-muted/60 active:scale-[0.98]"
+          className="flex h-9 flex-1 items-center justify-center gap-2 rounded-xl bg-muted/40 px-3 transition-all hover:bg-muted/60 active:scale-[0.98]"
           onClick={onShowSettings}
         >
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-background/80">
-            <Settings className="h-4 w-4 text-muted-foreground" />
-          </div>
-          <span className="text-sm font-normal text-foreground">{t('actions.settings')}</span>
+          <Settings className="h-4 w-4 text-muted-foreground" />
+          <span className="truncate text-sm font-normal text-foreground">{t('actions.settings')}</span>
         </button>
       </div>
 
-      {/* CloudCLI live: the version line above is desktop only; on the phone
-          it sits here, after the menu buttons, above the signature. */}
-      {!IS_PLATFORM && (
-        <div className="px-3 pb-1 text-center md:hidden">
-          <a
-            href={UPSTREAM_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[11px] text-muted-foreground/60 transition-colors hover:text-muted-foreground"
-          >
-            {APP_NAME} v{currentVersion} · based on {UPSTREAM_NAME}
-          </a>
-        </div>
-      )}
+      <div className="flex items-center justify-center gap-1.5 px-3 pb-2 pt-1.5 text-[11px] md:hidden">
+        {!IS_PLATFORM && (
+          <>
+            <a
+              href={UPSTREAM_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="truncate text-muted-foreground/60 transition-colors hover:text-muted-foreground"
+            >
+              {APP_NAME} v{currentVersion}
+            </a>
+            <span className="text-muted-foreground/40" aria-hidden="true">·</span>
+          </>
+        )}
+        <a
+          href="https://buymeacoffee.com/dllfpp"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground"
+        >
+          Made with love ❤️ - DLLFPP
+        </a>
+      </div>
 
-      <div className="px-3 pb-3 text-center md:pb-2">
+      <div className="hidden px-3 pb-2 text-center md:block">
         <a
           href="https://buymeacoffee.com/dllfpp"
           target="_blank"

@@ -7,6 +7,8 @@ import { buildClaudeToolPermissionEntry, formatToolInputForDisplay } from '@/mod
 import { getClaudeSettings } from '@/modules/chat/utils/chatStorage';
 import { getPermissionPanel, registerPermissionPanel } from '@/modules/chat/tools/configs/permissionPanelRegistry';
 import { AskUserQuestionPanel } from '@/modules/chat/tools/InteractiveRenderers/AskUserQuestionPanel';
+import { McpElicitationPanel } from '@/modules/chat/tools/InteractiveRenderers/McpElicitationPanel';
+import { MCP_ELICITATION_TOOL_NAME } from '@/shared/constants';
 import {
   Confirmation,
   ConfirmationAction,
@@ -16,6 +18,7 @@ import {
 } from '@/modules/chat/composer/Confirmation';
 
 registerPermissionPanel('AskUserQuestion', AskUserQuestionPanel);
+registerPermissionPanel(MCP_ELICITATION_TOOL_NAME, McpElicitationPanel);
 
 type PermissionRequestsBannerProps = {
   pendingPermissionRequests: PendingPermissionRequest[];
@@ -150,8 +153,8 @@ export default function PermissionRequestsBanner({
               >
                 Deny
               </ConfirmationAction>
-              {/* CloudCLI live: a daemon job's prompt is answered once; Tether's own allow list does not reach the job. */}
-              {request.requestId.startsWith('job-permission:') ? null : alwaysPatterns ? (
+              {/* CloudCLI live: a daemon job's prompt offers only Claude Code's own "always" rules (alwaysPatterns); Tether's allow list does not reach the job. */}
+              {request.requestId.startsWith('job-permission:') && !alwaysPatterns ? null : alwaysPatterns ? (
                 <ConfirmationAction
                   variant="outline"
                   onClick={() => handlePermissionDecision(request.requestId, { allow: true, rememberEntry: 'always' })}

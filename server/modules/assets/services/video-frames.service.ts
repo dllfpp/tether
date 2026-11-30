@@ -10,6 +10,8 @@ const execFileAsync = promisify(execFile);
 /** Largest video accepted as a chat attachment (other files stay at 10MB). */
 export const MAX_VIDEO_ATTACHMENT_BYTES = 200 * 1024 * 1024;
 export const MAX_OTHER_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+/** CloudCLI live: PDFs (scans, drawings) are often larger than 10MB. */
+export const MAX_PDF_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 
 // The contact sheet: COLUMNS x ROWS frames spread evenly over the video.
 const COLUMNS = 6;

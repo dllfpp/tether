@@ -25,25 +25,26 @@ router.post('/permission', express.json({ limit: '256kb' }), async (req: Request
     res.status(403).json({});
     return;
   }
-  const body = (req.body ?? {}) as { session_id?: unknown; tool_name?: unknown; tool_input?: unknown };
+  const body = (req.body ?? {}) as { session_id?: unknown; tool_name?: unknown; tool_input?: unknown; permission_suggestions?: unknown };
   if (typeof body.session_id !== 'string' || typeof body.tool_name !== 'string') {
     res.json({});
     return;
   }
-  const allow = await requestJobPermission({
+  const answer = await requestJobPermission({
     providerSessionId: body.session_id,
     toolName: body.tool_name,
     toolInput: body.tool_input ?? {},
+    suggestions: Array.isArray(body.permission_suggestions) ? body.permission_suggestions : [],
   });
-  if (allow === null) {
+  if (answer === null) {
     res.json({});
     return;
   }
   res.json({
     hookSpecificOutput: {
       hookEventName: 'PermissionRequest',
-      decision: allow
-        ? { behavior: 'allow' }
+      decision: answer.allow
+        ? { behavior: 'allow', ...(answer.updatedPermissions ? { updatedPermissions: answer.updatedPermissions } : {}) }
         : { behavior: 'deny', message: 'Denied from Tether.' },
     },
   });

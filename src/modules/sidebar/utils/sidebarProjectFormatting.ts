@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 
+import { liveTone } from '@/modules/live-sessions';
 import type {
   LLMProvider,
   Project,
@@ -249,6 +250,44 @@ export const filterProjects = (
       sessionMeta: { ...project.sessionMeta, hasMore: false, total: matchingSessions.length },
     }];
   });
+};
+
+/** CloudCLI live: the sidebar's status filter; `all` shows every conversation. */
+export type SessionStatusFilter = 'all' | 'working' | 'background' | 'scheduled' | 'blocked' | 'done' | 'failed' | 'stopped';
+
+/**
+ * CloudCLI live: keeps the loaded conversations whose job is in that state
+ * (as their status line shows it), and the projects that still have one.
+ */
+export const filterProjectsByStatus = (projects: Project[], status: SessionStatusFilter): Project[] => {
+  if (status === 'all') {
+    return projects;
+  }
+  return projects.flatMap((project) => {
+    const sessions = getAllSessions(project).filter((session) => liveTone(session.live) === status);
+    if (sessions.length === 0) {
+      return [];
+    }
+    return [{
+      ...project,
+      sessions,
+      sessionMeta: { ...project.sessionMeta, hasMore: false, total: sessions.length },
+    }];
+  });
+};
+
+/** CloudCLI live: how many loaded conversations are in each status (for the filter). */
+export const countSessionsByStatus = (projects: Project[]): Partial<Record<SessionStatusFilter, number>> => {
+  const counts: Partial<Record<SessionStatusFilter, number>> = {};
+  for (const project of projects) {
+    for (const session of getAllSessions(project)) {
+      const tone = liveTone(session.live);
+      if (tone && tone !== 'terminal') {
+        counts[tone] = (counts[tone] ?? 0) + 1;
+      }
+    }
+  }
+  return counts;
 };
 
 export const getTaskIndicatorStatus = (

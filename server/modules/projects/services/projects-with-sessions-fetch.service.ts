@@ -5,7 +5,7 @@ import { projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { isHiddenProjectPath, isSessionUnread, liveSessionsService } from '@/modules/live-sessions/index.js';
 import { sessionSynchronizerService } from '@/modules/providers/index.js';
 import { WS_OPEN_STATE, connectedClients } from '@/modules/websocket/index.js';
-import type { LiveSessionInfo, RealtimeClientConnection } from '@/shared/types.js';
+import type { LiveSessionInfo, RealtimeClientConnection, SessionForkAncestor } from '@/shared/types.js';
 import { AppError } from '@/shared/utils.js';
 
 type SessionSummary = {
@@ -21,6 +21,8 @@ type SessionSummary = {
   pinRank: number;
   /** CloudCLI live: the job ended its turn after the conversation was last on screen. */
   unread: boolean;
+  forkedFromSessionId: string | null;
+  forkAncestors: SessionForkAncestor[];
 };
 
 type SessionRepositoryRow = {
@@ -31,6 +33,7 @@ type SessionRepositoryRow = {
   updated_at?: string | null;
   created_at?: string | null;
   isPinned?: number | null;
+  forked_from_session_id?: string | null;
 };
 
 export type ProjectListItem = {
@@ -139,6 +142,8 @@ function mapSessionRowToSummary(row: SessionRepositoryRow): SessionSummary {
     pinRank: Number(row.isPinned) || 0,
     unread: row.provider === 'claude'
       && isSessionUnread(row.session_id, liveSessionsService.get(row.provider_session_id ?? row.session_id)),
+    forkedFromSessionId: row.forked_from_session_id ?? null,
+    forkAncestors: row.forked_from_session_id ? sessionsDb.getForkAncestors(row.session_id) : [],
   };
 }
 

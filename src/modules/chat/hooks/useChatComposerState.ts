@@ -130,10 +130,18 @@ const TOUCH_PICKER_ACCEPT = {
   'text/*': [],
   'application/json': [],
   'application/zip': [],
+  // iOS does not count CSV/TSV under text/*, so they need their own types.
+  'text/csv': ['.csv'],
+  'text/comma-separated-values': ['.csv'],
+  'text/tab-separated-values': ['.tsv'],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
 };
 const MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024;
 // CloudCLI live: phone screen recordings easily exceed 10MB.
 const MAX_VIDEO_ATTACHMENT_SIZE = 200 * 1024 * 1024;
+// CloudCLI live: scanned PDFs and drawings often exceed 10MB.
+const MAX_PDF_ATTACHMENT_SIZE = 50 * 1024 * 1024;
+const isPdfFile = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
 const isVideoFile = (file: File) => file.type.startsWith('video/') || /\.(mov|mp4|m4v|webm|mkv|avi)$/i.test(file.name);
 
 const isImageAttachment = (attachment: ChatAttachment) => {
@@ -685,11 +693,14 @@ export function useChatComposerState({
           return false;
         }
 
-        if (file.size > (isVideoFile(file) ? MAX_VIDEO_ATTACHMENT_SIZE : MAX_ATTACHMENT_SIZE)) {
+        const maxSize = isVideoFile(file)
+          ? MAX_VIDEO_ATTACHMENT_SIZE
+          : isPdfFile(file) ? MAX_PDF_ATTACHMENT_SIZE : MAX_ATTACHMENT_SIZE;
+        if (file.size > maxSize) {
           const fileName = file.name || 'Unknown file';
           setFileErrors((previous) => {
             const next = new Map(previous);
-            next.set(fileName, 'File too large (max 10MB, videos 200MB)');
+            next.set(fileName, 'File too large (max 10MB, PDFs 50MB, videos 200MB)');
             return next;
           });
           return false;

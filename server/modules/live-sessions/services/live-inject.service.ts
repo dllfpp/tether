@@ -1,4 +1,3 @@
-import { resolveLocalModel } from '@/shared/local-model.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -147,8 +146,10 @@ export function isPromptDrawn(screen: string): boolean {
   const start = Math.max(compact.lastIndexOf('Wakingsession'), compact.lastIndexOf('Attaching'), compact.lastIndexOf('opening'));
   const tail = start >= 0 ? compact.slice(start) : compact;
   // With background shells or agents running, the status bar reads
-  // "· 1 shell · ↓ to manage" instead of the agents and mode hints.
-  return tail.includes('foragents') || tail.includes('shift+tabtocycle') || tail.includes('tomanage');
+  // "· 1 shell · ↓ to manage" instead of the agents and mode hints; with
+  // other agents around, "⏸ manual mode on · ← 3 agents".
+  return tail.includes('foragents') || tail.includes('shift+tabtocycle') || tail.includes('tomanage')
+    || /←\d+agents?/.test(tail);
 }
 
 async function openViaAgentView(
@@ -201,13 +202,15 @@ export function deliverToJob(input: {
   text: string;
   cwd?: string | null;
   transcriptPath?: string | null;
+  /** Runs in the job's terminal instead of pasting `text`; returns an error or null. */
+  action?: JobTerminalAction;
 }): Promise<{ delivered: boolean; error: string | null }> {
   const { jobId } = input;
   if (!SAFE_JOB_ID.test(jobId)) {
     return Promise.resolve({ delivered: false, error: 'Invalid job id.' });
   }
   const text = sanitizeForPaste(input.text);
-  if (!text.trim()) {
+  if (!text.trim() && !input.action) {
     return Promise.resolve({ delivered: false, error: 'Empty message.' });
   }
 
@@ -215,7 +218,7 @@ export function deliverToJob(input: {
     let result: AttachAttempt = { delivered: false, error: null, pasted: false };
     let viaAgentView = false;
     for (let attempt = 1; attempt <= ATTACH_ATTEMPTS; attempt += 1) {
-      result = await attachAndPaste(jobId, text, input.cwd, input.transcriptPath, viaAgentView);
+      result = await attachAndPaste(jobId, text, input.cwd, input.transcriptPath, viaAgentView, input.action);
       if (!result.delivered && (result.homeNotTrusted || result.cannotStart) && !viaAgentView) {
         // A job in the home folder cannot be woken by `claude attach`: Claude
         // Code trusts the home one interactive session at a time. Nor can a
@@ -258,6 +261,9 @@ async function agentViewSearchText(jobId: string): Promise<string | null> {
   }
 }
 
+/** Keys sent to a job's terminal once it is ready (see setJobPermissionMode). */
+type JobTerminalAction = (term: IPty, getScreen: () => string) => Promise<string | null>;
+
 type AttachAttempt = { delivered: boolean; error: string | null; pasted: boolean; homeNotTrusted?: boolean; cannotStart?: boolean };
 
 /**
@@ -286,6 +292,7 @@ async function attachAndPaste(
   cwd: string | null | undefined,
   transcriptPath: string | null | undefined,
   viaAgentView = false,
+  action?: JobTerminalAction,
 ): Promise<AttachAttempt> {
   {
     const jobName = viaAgentView ? await agentViewSearchText(jobId) : null;
@@ -343,6 +350,15 @@ async function attachAndPaste(
       if (viaAgentView && !(await isJobAwake(jobId))) {
         // Same name, different job: never type into the wrong conversation.
         return { delivered: false, error: 'Agent view opened a different session with the same name.', pasted: false };
+      }
+
+      if (action) {
+        const actionError = await action(term, () => screen);
+        if (!exited) {
+          term.write('\x1a'); // Ctrl+Z detaches; the job keeps running.
+          await sleep(500);
+        }
+        return { delivered: !actionError, error: actionError, pasted: false };
       }
 
       term.write(`\x1b[200~${text}\x1b[201~`);
@@ -448,6 +464,7 @@ export async function startJobFromAgentView(input: {
   prompt: string;
   model?: string | null;
   effort?: string | null;
+  permissionMode?: string | null;
 }): Promise<{ providerSessionId: string; jobId: string | null }> {
   const prompt = sanitizeForPaste(input.prompt);
   if (!prompt.trim()) {
@@ -458,15 +475,22 @@ export async function startJobFromAgentView(input: {
   const known = new Set(liveSessionsService.list().map((entry) => entry.sessionId));
 
   const args = ['agents'];
-  // A local Ollama model: its name, and settings that point the job at Ollama.
-  const local = resolveLocalModel(input.model);
-  if (local) {
-    args.push('--model', local.model, '--settings', JSON.stringify({ env: local.env }));
-  } else if (input.model && SAFE_MODEL_OPTION.test(input.model)) {
+  if (input.model && SAFE_MODEL_OPTION.test(input.model)) {
     args.push('--model', input.model);
   }
-  if (!local && input.effort && SAFE_MODEL_OPTION.test(input.effort)) {
+  if (input.effort && SAFE_MODEL_OPTION.test(input.effort)) {
     args.push('--effort', input.effort);
+  }
+  // CloudCLI live: the composer's permission mode. Claude Code refuses bypass
+  // (and --allow-dangerously-skip-permissions) as root unless IS_SANDBOX=1 is
+  // set, in Tether's env and the daemon's; without it a chat on bypass gets its
+  // prompts allowed by Tether instead.
+  if (bypassAvailable()) {
+    args.push('--allow-dangerously-skip-permissions');
+  }
+  const claudeMode = toClaudePermissionMode(input.permissionMode);
+  if (claudeMode && (claudeMode !== 'bypassPermissions' || bypassAvailable())) {
+    args.push('--permission-mode', claudeMode);
   }
 
   let screen = '';
@@ -717,9 +741,18 @@ export async function answerJobQuestion(input: {
       }
       // One question goes out on its own; several end on a review screen.
       const reviewStart = Date.now();
-      while (Date.now() - reviewStart < 4_000) {
+      // Typed "Other" answers take a while to type: the review can come late.
+      // Enter confirms "Submit answers", where the cursor starts ("1" alone
+      // only moved there and left the job waiting). The screen is then watched
+      // from that point on: a review still drawn means it was not submitted.
+      while (Date.now() - reviewStart < 20_000) {
         if (compactScreen(screen).includes('Readytosubmityouranswers')) {
-          term.write('1');
+          screen = '';
+          term.write('\r');
+          await sleep(2_000);
+          if (compactScreen(screen).includes('Readytosubmityouranswers')) {
+            return 'The answers are on the review screen but were not submitted.';
+          }
           break;
         }
         await sleep(300);
@@ -768,4 +801,79 @@ export async function stopJobForSession(sessionId: string): Promise<void> {
   if (result.code !== 0) {
     throw new AppError(result.output || 'claude stop failed.', { code: 'JOB_STOP_FAILED', statusCode: 422 });
   }
+}
+
+/** Tether's composer modes as Claude Code names them (`default` is `manual` there). */
+const CLAUDE_PERMISSION_MODES: Record<string, string> = {
+  default: 'manual',
+  manual: 'manual',
+  acceptEdits: 'acceptEdits',
+  plan: 'plan',
+  auto: 'auto',
+  bypassPermissions: 'bypassPermissions',
+};
+
+/** Bypass works as root only in a declared sandbox (IS_SANDBOX=1). */
+export function bypassAvailable(): boolean {
+  return process.env.IS_SANDBOX === '1' || process.getuid?.() !== 0;
+}
+
+function toClaudePermissionMode(mode: string | null | undefined): string | null {
+  return (mode && CLAUDE_PERMISSION_MODES[mode]) || null;
+}
+
+/** The status bar text of each mode, spaces removed and lowercased. */
+const MODE_STATUS: Record<string, string> = {
+  manual: 'manualmodeon',
+  acceptEdits: 'accepteditson',
+  plan: 'planmodeon',
+  auto: 'automodeon',
+  bypassPermissions: 'bypasspermissionson',
+};
+
+/** @internal The mode a job's status bar shows last, or null when none is drawn. */
+export function shownPermissionMode(screen: string): string | null {
+  const compact = compactScreen(screen).toLowerCase();
+  let best: { mode: string; at: number } | null = null;
+  for (const [mode, label] of Object.entries(MODE_STATUS)) {
+    const at = compact.lastIndexOf(label);
+    if (at >= 0 && (!best || at > best.at)) best = { mode, at };
+  }
+  return best?.mode ?? null;
+}
+
+/**
+ * Used by the chat websocket when the composer's permission mode changes on a
+ * job's chat: the job itself switches, with Shift+Tab as in its terminal, so
+ * the console shows the same mode. Fails when the job cannot reach that mode
+ * (bypass in a job started without it).
+ */
+export function setJobPermissionMode(input: {
+  jobId: string;
+  cwd?: string | null;
+  transcriptPath?: string | null;
+  mode: string;
+}): Promise<{ delivered: boolean; error: string | null }> {
+  const target = toClaudePermissionMode(input.mode);
+  if (!target) {
+    return Promise.resolve({ delivered: false, error: `Unknown permission mode: ${input.mode}` });
+  }
+  return deliverToJob({
+    jobId: input.jobId,
+    text: '',
+    cwd: input.cwd,
+    transcriptPath: input.transcriptPath,
+    action: async (term, getScreen) => {
+      const first = shownPermissionMode(getScreen());
+      if (first === target) return null;
+      for (let press = 0; press < 7; press += 1) {
+        term.write('\x1b[Z'); // Shift+Tab: next mode
+        await sleep(900);
+        const shown = shownPermissionMode(getScreen());
+        if (shown === target) return null;
+        if (press > 0 && shown === first) break;
+      }
+      return `This job cannot switch to ${target} from its terminal.`;
+    },
+  });
 }

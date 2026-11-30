@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import express from 'express';
 import multer from 'multer';
 
+import { createAssetUploadMiddleware } from '@/modules/assets/upload.middleware.js';
 import {
   buildStoredAttachmentRecords,
   buildStoredImageRecords,
@@ -14,10 +15,12 @@ import {
   buildVideoContactSheet,
   isVideoUpload,
   MAX_OTHER_ATTACHMENT_BYTES,
+  MAX_PDF_ATTACHMENT_BYTES,
   MAX_VIDEO_ATTACHMENT_BYTES,
 } from '@/modules/assets/services/video-frames.service.js';
 
 const router = express.Router();
+const IMAGE_UPLOAD_LIMITS = { fileSize: 5 * 1024 * 1024, files: 5 };
 
 // Multer writes uploads straight into the global assets folder; the service
 // owns the folder location and the response record shape.
@@ -43,10 +46,7 @@ const upload = multer({
       cb(new Error('Invalid file type. Only JPEG, PNG, GIF, WebP, and SVG are allowed.'));
     }
   },
-  limits: {
-    fileSize: 5 * 1024 * 1024, // 5MB
-    files: 5,
-  },
+  limits: IMAGE_UPLOAD_LIMITS,
 });
 
 const attachmentUpload = multer({
@@ -63,20 +63,15 @@ const attachmentUpload = multer({
  * Stores chat image attachments in the global `~/.cloudcli/assets` folder and
  * returns their absolute paths for use in provider prompts and chat history.
  */
-router.post('/images', (req, res) => {
-  upload.array('images', 5)(req, res, (err: unknown) => {
-    if (err) {
-      const message = err instanceof Error ? err.message : 'Upload failed';
-      return res.status(400).json({ error: message });
-    }
+router.post('/images', createAssetUploadMiddleware(upload.array('images', IMAGE_UPLOAD_LIMITS.files), {
+  kind: 'images', maxBytes: IMAGE_UPLOAD_LIMITS.fileSize, maxFiles: IMAGE_UPLOAD_LIMITS.files,
+}), (req, res) => {
+  const files = Array.isArray(req.files) ? req.files : [];
+  if (files.length === 0) {
+    return res.status(400).json({ error: 'No image files provided' });
+  }
 
-    const files = Array.isArray(req.files) ? req.files : [];
-    if (files.length === 0) {
-      return res.status(400).json({ error: 'No image files provided' });
-    }
-
-    res.json({ images: buildStoredImageRecords(files) });
-  });
+  res.json({ images: buildStoredImageRecords(files) });
 });
 
 /**
@@ -98,10 +93,12 @@ router.post('/files', (req, res) => {
       return res.status(400).json({ error: 'No files provided' });
     }
 
-    const tooLarge = files.find((file) => !isVideoUpload(file) && file.size > MAX_OTHER_ATTACHMENT_BYTES);
+    const isPdf = (file: Express.Multer.File) => file.mimetype === 'application/pdf' || /\.pdf$/i.test(file.originalname);
+    const tooLarge = files.find((file) => !isVideoUpload(file)
+      && file.size > (isPdf(file) ? MAX_PDF_ATTACHMENT_BYTES : MAX_OTHER_ATTACHMENT_BYTES));
     if (tooLarge) {
       await Promise.all(files.map((file) => fs.unlink(file.path).catch(() => undefined)));
-      return res.status(400).json({ error: `${tooLarge.originalname} is too large (max 10MB, videos 200MB)` });
+      return res.status(400).json({ error: `${tooLarge.originalname} is too large (max 10MB, PDFs 50MB, videos 200MB)` });
     }
 
     const sheets = await Promise.all(files.filter(isVideoUpload).map(buildVideoContactSheet));

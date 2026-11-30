@@ -3,7 +3,7 @@ import path from 'node:path';
 import { projectsDb, sessionsDb } from '@/modules/database/index.js';
 import { isHiddenProjectPath, isSessionUnread, liveSessionsService } from '@/modules/live-sessions/index.js';
 import { generateDisplayName } from '@/modules/projects/index.js';
-import { connectedClients, WS_OPEN_STATE } from '@/modules/websocket/services/websocket-state.service.js';
+import { broadcastToConnectedClients } from '@/modules/websocket/services/websocket-state.service.js';
 import type { SessionUpsertedEvent } from '@/shared/types.js';
 
 /**
@@ -55,6 +55,8 @@ async function buildSessionUpsertedEvent(
       pinRank: Number(row.isPinned) || 0,
       unread: row.provider === 'claude'
         && isSessionUnread(row.session_id, liveSessionsService.get(row.provider_session_id ?? row.session_id)),
+      forkedFromSessionId: row.forked_from_session_id ?? null,
+      forkAncestors: row.forked_from_session_id ? sessionsDb.getForkAncestors(row.session_id) : [],
     },
     project: project
       ? {
@@ -69,26 +71,12 @@ async function buildSessionUpsertedEvent(
   };
 }
 
-function sendToConnectedClients(payloads: string[]): void {
-  if (payloads.length === 0) {
-    return;
-  }
-
-  connectedClients.forEach((client) => {
-    if (client.readyState === WS_OPEN_STATE) {
-      for (const payload of payloads) {
-        client.send(payload);
-      }
-    }
-  });
-}
-
 /**
  * Tells every client that sessions left the sidebar without a client asking:
  * used by server startup when Claude Code deletes a job (live-sessions).
  */
 export function broadcastSessionsRemoved(sessionIds: string[]): void {
-  sendToConnectedClients(sessionIds.map((sessionId) => JSON.stringify({
+  broadcastToConnectedClients(sessionIds.map((sessionId) => JSON.stringify({
     kind: 'session_removed',
     sessionId,
     timestamp: new Date().toISOString(),
@@ -99,7 +87,7 @@ export function broadcastSessionsRemoved(sessionIds: string[]): void {
 export async function broadcastSessionUpserted(sessionIdOrProviderSessionId: string): Promise<void> {
   const event = await buildSessionUpsertedEvent(sessionIdOrProviderSessionId);
   if (event) {
-    sendToConnectedClients([JSON.stringify(event)]);
+    broadcastToConnectedClients(JSON.stringify(event));
   }
 }
 
@@ -122,7 +110,7 @@ export async function broadcastSessionUpsertedBatch(
     }
   }
 
-  sendToConnectedClients(payloads);
+  broadcastToConnectedClients(payloads);
 }
 
 /** @internal Exported for the broadcast tests, which assert the payload shape directly. */

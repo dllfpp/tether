@@ -36,6 +36,8 @@ type JobStateFile = {
   daemonShort?: string;
   cwd?: string;
   updatedAt?: string;
+  tempo?: string;
+  inFlight?: { tasks?: number; kinds?: string[] };
 };
 
 const POLL_INTERVAL_MS = 5_000;
@@ -143,6 +145,9 @@ export function mergeLiveSources(
       detail: nonEmpty(job.detail),
       cwd: nonEmpty(job.cwd),
       updatedAt: nonEmpty(job.updatedAt),
+      tempo: nonEmpty(job.tempo),
+      backgroundTasks: typeof job.inFlight?.tasks === 'number' ? job.inFlight.tasks : 0,
+      backgroundKinds: Array.isArray(job.inFlight?.kinds) ? job.inFlight.kinds.filter((kind) => typeof kind === 'string') : [],
     });
   }
 
@@ -165,6 +170,9 @@ export function mergeLiveSources(
       detail: previous?.detail ?? null,
       cwd: nonEmpty(agent.cwd) ?? previous?.cwd ?? null,
       updatedAt: previous?.updatedAt ?? null,
+      tempo: previous?.tempo ?? null,
+      backgroundTasks: previous?.backgroundTasks ?? 0,
+      backgroundKinds: previous?.backgroundKinds ?? [],
     });
   }
 
@@ -181,7 +189,10 @@ function sameInfo(a: LiveSessionInfo | undefined, b: LiveSessionInfo | undefined
     && a.status === b.status
     && a.state === b.state
     && a.detail === b.detail
-    && a.jobId === b.jobId;
+    && a.jobId === b.jobId
+    && a.tempo === b.tempo
+    && a.backgroundTasks === b.backgroundTasks
+    && (a.backgroundKinds ?? []).join() === (b.backgroundKinds ?? []).join();
 }
 
 type ChangeListener = (providerSessionIds: string[]) => void;
@@ -205,6 +216,8 @@ class LiveSessionsService {
   private deletionListeners = new Set<ChangeListener>();
   private knownJobs: Set<string> | null = null;
   private misses = new Map<string, number>();
+  /** Size of the last mass vanish logged, so the warning is not repeated every refresh. */
+  private lastVanishWarning = 0;
 
   get(providerSessionId: string | null | undefined): LiveSessionInfo | null {
     if (!providerSessionId) {
@@ -284,7 +297,10 @@ class LiveSessionsService {
     }
 
     if (deleted.length > MAX_DELETIONS_PER_REFRESH) {
-      console.warn(`[live-sessions] ${deleted.length} jobs vanished at once; not treating them as deleted`);
+      if (deleted.length !== this.lastVanishWarning) {
+        this.lastVanishWarning = deleted.length;
+        console.warn(`[live-sessions] ${deleted.length} jobs vanished at once; not treating them as deleted`);
+      }
       if (dirty) {
         await this.saveKnownJobs();
       }

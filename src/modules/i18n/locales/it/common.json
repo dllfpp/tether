@@ -277,7 +277,9 @@
       "done": "Fatto",
       "failed": "Fallito",
       "stopped": "Fermo",
-      "terminal": "Aperta in un terminale"
+      "terminal": "Aperta in un terminale",
+      "background": "In background",
+      "scheduled": "Programmato"
     },
     "job": "Job in background",
     "terminal": "Terminale",
@@ -290,6 +292,10 @@
       "request": "Allinea Tether a CloudCLI UI",
       "copyRequest": "Copia la richiesta",
       "copied": "Copiata"
+    },
+    "filter": {
+      "all": "Tutte",
+      "label": "Filtra per stato"
     }
   }
 }

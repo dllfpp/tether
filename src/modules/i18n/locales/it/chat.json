@@ -317,7 +317,7 @@
     "loadingOlder": "Carico la cronologia precedente…"
   },
   "voiceMessage": {
-    "button": "Tocca per dettare, tieni premuto per un vocale",
+    "button": "Registra un vocale",
     "slideToCancel": "Scorri a sinistra per annullare",
     "slideToLock": "Su per bloccare",
     "delete": "Elimina",

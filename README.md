@@ -177,18 +177,6 @@ A background job that needs permission ("Do you want to proceed?") normally wait
 
 The hook does nothing outside daemon jobs. It talks to Tether on `127.0.0.1` with a token Tether creates next to its database; set `TETHER_HOOK_TOKEN_FILE` / `TETHER_HOOK_URL` if yours are not the defaults (`~/.cloudcli/job-permission-hook.token`, port 3001). Unanswered within ~110 s, Claude Code's own prompt applies.
 
-## Local model (Ollama)
-
-Ollama speaks the Anthropic Messages API, so a chat can run on a local model instead of Claude. Set these in Tether's `.env` and restart it; the model then appears in the composer's model menu:
-
-| Variable | Meaning |
-| --- | --- |
-| `TETHER_OLLAMA_URL` | Ollama's address, e.g. `http://ollama.lan:11434` |
-| `TETHER_OLLAMA_MODEL` | the model name as Ollama lists it |
-| `TETHER_OLLAMA_LABEL` | optional menu label (default: the model name) |
-
-The model is chosen when a chat starts. Claude Code sends a large system prompt (tens of thousands of tokens), so a small model on a modest GPU answers slowly; give it a context of at least 32k.
-
 ## Remote access
 
 Put Tether behind a reverse proxy with HTTPS (Nginx Proxy Manager, Caddy, Traefik) and enable

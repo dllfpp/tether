@@ -12,6 +12,10 @@ import { readUserPreference } from '@/shared/userSettings';
 export type UiPreferences = {
   showRawParameters: boolean;
   showThinking: boolean;
+  /** CloudCLI live: the reasoning block opens expanded and stays open. */
+  expandThinking: boolean;
+  /** CloudCLI live: a bell when a conversation's job stops working. */
+  completionSound: boolean;
   sendByCtrlEnter: boolean;
   sidebarVisible: boolean;
   keepProjectsExpanded: boolean;
@@ -27,6 +31,8 @@ export type UiPreferencesAction =
 const DEFAULTS: UiPreferences = {
   showRawParameters: false,
   showThinking: true,
+  expandThinking: false,
+  completionSound: true,
   sendByCtrlEnter: false,
   sidebarVisible: true,
   keepProjectsExpanded: false,

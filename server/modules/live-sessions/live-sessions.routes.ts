@@ -1,4 +1,3 @@
-import { appendFile } from 'node:fs/promises';
 
 import express from 'express';
 import type { Request, Response } from 'express';
@@ -20,15 +19,6 @@ function readString(value: unknown, field: string, maxLength: number): string {
 }
 
 const router = express.Router();
-
-// TEMP blank-chat debug: snapshots of the chat area sent by every client.
-router.post(
-  '/client-debug',
-  asyncHandler(async (req: Request, res: Response) => {
-    await appendFile('/tmp/tether-client-debug.log', `${JSON.stringify(req.body ?? null).slice(0, 50_000)}\n`);
-    res.json(createApiSuccessResponse({ ok: true }));
-  }),
-);
 
 /** Live state of every known Claude Code conversation, keyed by provider session id. */
 router.get(

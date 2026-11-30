@@ -718,11 +718,14 @@ async function getSessionMessages(
   limit: number | null,
   offset: number,
   getLiveRunStartTime: LiveRunStartTimeProbe,
+  transcriptPath?: string,
 ): Promise<ClaudeHistoryMessagesResult> {
   try {
     // The DB row is keyed by the app-facing session id, while the JSONL rows
-    // on disk carry the provider-native id — both ids are needed here.
-    const jsonLPath = sessionsDb.getSessionById(sessionId)?.jsonl_path;
+    // on disk carry the provider-native id — both ids are needed here. An
+    // explicit path is an earlier part of the conversation (its context was
+    // cleared since), which the row no longer points at.
+    const jsonLPath = transcriptPath ?? sessionsDb.getSessionById(sessionId)?.jsonl_path;
 
     if (!jsonLPath) {
       return { messages: [], total: 0, hasMore: false };
@@ -1237,6 +1240,32 @@ type ClaudeSessionsProviderOptions = {
   getLiveRunStartTime?: LiveRunStartTimeProbe;
 };
 
+
+/**
+ * CloudCLI live: a tool result's content as text. Image blocks (for example a
+ * rendered PDF page) become a short placeholder: sent as base64 inside the
+ * text, a few of them froze the chat on iPhone while it was drawn.
+ */
+function toolResultText(content: unknown): string {
+  if (typeof content === 'string') {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return JSON.stringify(content);
+  }
+  return content.map((part: AnyRecord) => {
+    if (part?.type === 'text') {
+      return String(part.text ?? '');
+    }
+    if (part?.type === 'image') {
+      const data = String(part.source?.data ?? '');
+      const kb = Math.round((data.length * 3) / 4 / 1024);
+      return `[image ${part.source?.media_type ?? ''} ${kb} KB]`;
+    }
+    return JSON.stringify(part);
+  }).join('\n');
+}
+
 export class ClaudeSessionsProvider implements IProviderSessions {
   private readonly getLiveRunStartTime: LiveRunStartTimeProbe;
 
@@ -1265,7 +1294,9 @@ export class ClaudeSessionsProvider implements IProviderSessions {
     // A synthesized id is useless as an anchor — it changes on every read — so
     // a row without its own uuid produces messages with no anchor at all.
     const raw = readObjectRecord(rawMessage);
-    const anchorId = typeof raw?.uuid === 'string' && raw.uuid ? raw.uuid : null;
+    // An attachment row (a message steered into a running turn) is part of the
+    // turn it joined, not a turn of its own, so it is no place to edit from.
+    const anchorId = raw?.type !== 'attachment' && typeof raw?.uuid === 'string' && raw.uuid ? raw.uuid : null;
     if (anchorId) {
       for (const message of messages) {
         if (message.role === 'user') {
@@ -1293,6 +1324,26 @@ export class ClaudeSessionsProvider implements IProviderSessions {
     const messages: NormalizedMessage[] = [];
     const ts = raw.timestamp || new Date().toISOString();
     const baseId = raw.uuid || generateMessageId('claude');
+
+    // A message steered into a running turn that Claude read at a tool-call
+    // boundary is stored as a `queued_command` attachment of that turn rather
+    // than as a user row. It reads as the user's message, at the point Claude
+    // read it — under the id it was sent with (`source_uuid`), which is the id
+    // the live echo carried, so the two reconcile into one bubble.
+    // `commandMode` other than `prompt` (task notifications and the like) is
+    // the CLI talking to itself, not the user.
+    if (raw.type === 'attachment') {
+      const attachment = readObjectRecord(raw.attachment);
+      const commandMode = attachment?.commandMode ?? 'prompt';
+      if (attachment?.type === 'queued_command' && commandMode === 'prompt' && attachment.prompt) {
+        return this.normalizeMessageRows({
+          type: 'user',
+          uuid: typeof attachment.source_uuid === 'string' && attachment.source_uuid ? attachment.source_uuid : baseId,
+          timestamp: ts,
+          message: { role: 'user', content: attachment.prompt },
+        }, sessionId);
+      }
+    }
 
     // The live stream reports on background work — a launched workflow, agent
     // or shell command — through four `system` subtypes that the transcript
@@ -1795,7 +1846,14 @@ export class ClaudeSessionsProvider implements IProviderSessions {
     try {
       // Load full history first so `total` reflects frontend-normalized messages,
       // not raw JSONL records.
-      result = await getSessionMessages(sessionId, providerSessionId, null, 0, this.getLiveRunStartTime);
+      result = await getSessionMessages(
+        sessionId,
+        providerSessionId,
+        null,
+        0,
+        this.getLiveRunStartTime,
+        options.transcriptPath,
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.warn(`[ClaudeProvider] Failed to load session ${sessionId}:`, message);
@@ -1835,11 +1893,13 @@ export class ClaudeSessionsProvider implements IProviderSessions {
         }
 
         msg.toolResult = {
-          content: typeof toolResult.content === 'string'
-            ? toolResult.content
-            : JSON.stringify(toolResult.content),
+          content: toolResultText(toolResult.content),
           isError: toolResult.isError,
-          toolUseResult: toolResult.toolUseResult,
+          // The same image blocks again: kept out of the page for the same reason.
+          toolUseResult: Array.isArray(toolResult.toolUseResult)
+            && toolResult.toolUseResult.some((part: AnyRecord) => part?.type === 'image')
+            ? toolResultText(toolResult.toolUseResult)
+            : toolResult.toolUseResult,
         };
         msg.subagentTools = toolResult.subagentTools;
         msg.subagent = toolResult.subagent;

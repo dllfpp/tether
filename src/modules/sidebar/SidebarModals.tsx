@@ -10,6 +10,7 @@ import type { InstallMode, PendingSidebarDeletion, Project, ReleaseInfo, Setting
 import { normalizeProjectForSettings } from '@/modules/sidebar/utils/sidebarProjectFormatting';
 import { ProjectCreationWizard } from '@/modules/project-creation-wizard';
 import TypedConfirmStep from '@/modules/sidebar/TypedConfirmStep';
+import { useVisualViewportBox } from '@/modules/sidebar/hooks/useVisualViewportBox';
 
 type SidebarModalsProps = {
   projects: Project[];
@@ -22,7 +23,8 @@ type SidebarModalsProps = {
   pendingDeletion: PendingSidebarDeletion | null;
   onCancelDeletion: () => void;
   onConfirmDeleteProject: (deleteData?: boolean) => void;
-  onConfirmDeleteSession: (hardDelete?: boolean) => void;
+  /** Deletes the pending session permanently; archiving has its own menu item. */
+  onConfirmDeleteSession: () => void;
   /** Archives or permanently deletes every session of the pending bulk selection. */
   onConfirmDeleteSessions: (hardDelete?: boolean) => void;
   showVersionModal: boolean;
@@ -74,6 +76,7 @@ export default function SidebarModals({
   const [stepState, setStepState] = useState<{ item: PendingSidebarDeletion | null; step: 'archive' | 'delete' } | null>(null);
   const confirmStep = stepState && stepState.item === pendingDeletion ? stepState.step : null;
   const setConfirmStep = (step: 'archive' | 'delete') => setStepState({ item: pendingDeletion, step });
+  const overlayBox = useVisualViewportBox(Boolean(pendingDeletion));
   // Settings expects project identity/path fields to be present for dropdown labels and local-scope MCP config.
   const settingsProjects = useMemo(
     () => projects.map(normalizeProjectForSettings),
@@ -104,8 +107,8 @@ export default function SidebarModals({
 
       {pendingDeletion?.kind === 'project' &&
         ReactDOM.createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" style={overlayBox}>
+            <div className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card shadow-2xl">
               <div className="p-6">
                 <div className="flex items-start gap-4">
                   <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-orange-100 dark:bg-orange-900/30">
@@ -171,8 +174,8 @@ export default function SidebarModals({
 
       {pendingDeletion?.kind === 'session' &&
         ReactDOM.createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" style={overlayBox}>
+            <div className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card shadow-2xl">
               <div className="p-6">
                 <div className="flex items-start gap-4">
                   <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">
@@ -183,16 +186,14 @@ export default function SidebarModals({
                       {t('deleteConfirmation.deleteSession')}
                     </h3>
                     <p className="mb-1 text-sm text-muted-foreground">
-                      {t('deleteConfirmation.confirmDelete')}{' '}
+                      {t('deleteConfirmation.confirmDeleteSession', 'Permanently delete')}{' '}
                       <span className="font-medium text-foreground">
                         {pendingDeletion.sessionTitle || t('sessions.unnamed')}
                       </span>
                       ?
                     </p>
                     <p className="mt-3 text-xs text-muted-foreground">
-                      {pendingDeletion.isArchived
-                        ? t('deleteConfirmation.archivedSessionNotice', 'This session is already archived. You can keep it hidden or delete it permanently.')
-                        : t('deleteConfirmation.archiveSessionNotice', 'Archive keeps the session out of the active list while preserving its history.')}
+                      {t('deleteConfirmation.deleteSessionNotice', 'The session and its history will be removed. This cannot be undone.')}
                     </p>
                   </div>
                 </div>
@@ -205,21 +206,13 @@ export default function SidebarModals({
                   consequence={confirmStep === 'delete'
                     ? 'This deletes the conversation and its transcript permanently. It cannot be undone.'
                     : 'The conversation leaves the active list; its history is kept and can be restored.'}
-                  onConfirm={() => onConfirmDeleteSession(confirmStep === 'delete')}
+                  onConfirm={() => onConfirmDeleteSession()}
                   onBack={onCancelDeletion}
                 />
               ) : (
               <div className="flex flex-col gap-2 border-t border-border bg-muted/30 p-4">
-                {!pendingDeletion.isArchived && (
-                  <Button
-                    variant="outline"
-                    className="w-full justify-start"
-                    onClick={() => setConfirmStep('archive')}
-                  >
-                    <EyeOff className="mr-2 h-4 w-4" />
-                    {t('deleteConfirmation.archiveSession', 'Archive session')}…
-                  </Button>
-                )}
+                {/* Upstream 1.37.8: archiving is its own menu item, without a
+                    confirmation; this dialog only guards the permanent delete. */}
                 <Button
                   variant="destructive"
                   className="w-full justify-start bg-red-600 text-white hover:bg-red-700"
@@ -240,8 +233,8 @@ export default function SidebarModals({
 
       {pendingDeletion?.kind === 'sessions' &&
         ReactDOM.createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" style={overlayBox}>
+            <div className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card shadow-2xl">
               <div className="p-6">
                 <div className="flex items-start gap-4">
                   <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">

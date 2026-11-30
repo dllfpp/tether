@@ -1,5 +1,7 @@
 import { FolderPlus, Plus, Search, X, PanelLeftClose } from 'lucide-react';
 import type { TFunction } from 'i18next';
+import SidebarStatusFilter from '@/modules/sidebar/SidebarStatusFilter';
+import type { SessionStatusFilter } from '@/modules/sidebar/utils/sidebarProjectFormatting';
 
 import { Button, ForceRefreshButton, Input, TetherMark } from '@/shared/ui';
 import { WORDMARK_FONT_FAMILY } from '@/shared/constants';
@@ -24,6 +26,9 @@ type SidebarHeaderProps = {
   onClearSearchFilter: () => void;
   searchMode: SidebarSearchMode;
   onSearchModeChange: (mode: SidebarSearchMode) => void;
+  statusFilter: SessionStatusFilter;
+  statusCounts: Partial<Record<SessionStatusFilter, number>>;
+  onStatusFilterChange: (value: SessionStatusFilter) => void;
   onCreateProject: () => void;
   onCollapseSidebar: () => void;
   t: TFunction;
@@ -60,6 +65,9 @@ export default function SidebarHeader({
   onClearSearchFilter,
   searchMode,
   onSearchModeChange,
+  statusFilter,
+  statusCounts,
+  onStatusFilterChange,
   onCreateProject,
   onCollapseSidebar,
   t,
@@ -123,7 +131,7 @@ export default function SidebarHeader({
 
         {/* Search bar */}
         {showSearchTools && (
-          <div className="mt-2.5 space-y-2">
+          <div className="mt-2 space-y-1.5">
             {/* Search mode toggle */}
             <SidebarModeTabs
               searchMode={searchMode}
@@ -131,6 +139,9 @@ export default function SidebarHeader({
               runningSessionsCount={runningSessionsCount}
               t={t}
             />
+            {(searchMode === 'projects' || searchMode === 'running') && (
+              <SidebarStatusFilter value={statusFilter} counts={statusCounts} onChange={onStatusFilterChange} t={t} />
+            )}
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/50" />
               <Input
@@ -168,8 +179,8 @@ export default function SidebarHeader({
 
       {/* Mobile header */}
       <div
-        className="p-3 pb-2 md:hidden"
-        style={isPWA && isMobile ? { paddingTop: '16px' } : {}}
+        className="px-3 pb-1.5 pt-2 md:hidden"
+        style={isPWA && isMobile ? { paddingTop: '12px' } : {}}
       >
         <div className="flex items-center justify-between">
           {IS_PLATFORM ? (
@@ -208,6 +219,9 @@ export default function SidebarHeader({
               runningSessionsCount={runningSessionsCount}
               t={t}
             />
+            {(searchMode === 'projects' || searchMode === 'running') && (
+              <SidebarStatusFilter value={statusFilter} counts={statusCounts} onChange={onStatusFilterChange} t={t} />
+            )}
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/50" />
               <Input
@@ -215,7 +229,7 @@ export default function SidebarHeader({
                 placeholder={searchPlaceholder}
                 value={searchFilter}
                 onChange={(event) => onSearchFilterChange(event.target.value)}
-                className="nav-search-input h-10 rounded-xl border-0 pl-10 pr-9 text-sm transition-all duration-200 placeholder:text-muted-foreground/40 focus-visible:ring-0 focus-visible:ring-offset-0"
+                className="nav-search-input h-9 rounded-xl border-0 pl-10 pr-9 text-sm transition-all duration-200 placeholder:text-muted-foreground/40 focus-visible:ring-0 focus-visible:ring-offset-0"
               />
               {searchFilter && (
                 <button

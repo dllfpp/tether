@@ -7,10 +7,13 @@ import { usePaletteOps } from '@/modules/command-palette';
 import type { ArchivedProjectListItem, ArchivedSessionListItem, ConversationProjectResult, ConversationSearchResults, LLMProvider, Project, ProjectSession, ProjectSortOrder, RecentConversationListItem, SearchProgress, ActiveSidebarRename, PendingSidebarDeletion, SessionTitleSearchResult, SessionWithProvider, SidebarSearchMode, SidebarSessionSelection } from '@/shared/types';
 import {
   filterProjects,
+  filterProjectsByStatus,
+  countSessionsByStatus,
   getAllSessions,
   getSortedSessions,
   sortProjects,
 } from '@/modules/sidebar/utils/sidebarProjectFormatting';
+import type { SessionStatusFilter } from '@/modules/sidebar/utils/sidebarProjectFormatting';
 import {
   clearLegacyStarredProjectIds,
   readLegacyStarredProjectIds,
@@ -80,6 +83,16 @@ type UseSidebarControllerArgs = {
 };
 
 /** Used by Sidebar to coordinate project navigation, expansion and session actions. */
+const STATUS_FILTER_KEY = 'sidebar-status-filter';
+
+function readStatusFilter(): SessionStatusFilter {
+  try {
+    return (localStorage.getItem(STATUS_FILTER_KEY) as SessionStatusFilter | null) ?? 'all';
+  } catch {
+    return 'all';
+  }
+}
+
 export function useSidebarController({
   projects,
   selectedProject,
@@ -148,6 +161,18 @@ export function useSidebarController({
   const [sessionSortOrder, setSessionSortOrder] = useState<ProjectSortOrder>('date');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
+  // CloudCLI live: the status filter over the conversation list, kept across reloads.
+  const [statusFilter, setStatusFilterState] = useState<SessionStatusFilter>(
+    () => readStatusFilter(),
+  );
+  const setStatusFilter = useCallback((next: SessionStatusFilter) => {
+    setStatusFilterState(next);
+    try {
+      localStorage.setItem(STATUS_FILTER_KEY, next);
+    } catch {
+      // storage unavailable (private mode, blocked): the choice lasts this visit
+    }
+  }, []);
   const [deletingProjects, setDeletingProjects] = useState<Set<string>>(new Set());
   // The one delete confirmation the sidebar has open. One value because the
   // project and session dialogs are portalled at the same z-index and would
@@ -843,13 +868,19 @@ export function useSidebarController({
     }, []);
   }, [activeSessionIds, sortedProjects]);
 
-  const filteredProjects = useMemo(
+  const searchedProjects = useMemo(
     () => filterProjects(
       searchMode === 'running' ? runningProjects : sortedProjects,
       debouncedSearchQuery,
       searchMode === 'projects' && titleMatches.query === debouncedSearchQuery ? titleMatches.results : [],
     ),
     [debouncedSearchQuery, runningProjects, searchMode, sortedProjects, titleMatches],
+  );
+  // The filter offers only the states some listed conversation is in.
+  const statusCounts = useMemo(() => countSessionsByStatus(searchedProjects), [searchedProjects]);
+  const filteredProjects = useMemo(
+    () => filterProjectsByStatus(searchedProjects, statusFilter),
+    [searchedProjects, statusFilter],
   );
 
   const filteredArchivedSessions = useMemo(() => {
@@ -944,29 +975,15 @@ export function useSidebarController({
   );
 
   const showDeleteSessionConfirmation = useCallback(
-    (
-      sessionId: string,
-      sessionTitle: string,
-      options: { isArchived?: boolean } = {},
-    ) => {
-      setPendingDeletion({
-        kind: 'session',
-        sessionId,
-        sessionTitle,
-        isArchived: Boolean(options.isArchived),
-      });
+    (sessionId: string, sessionTitle: string) => {
+      setPendingDeletion({ kind: 'session', sessionId, sessionTitle });
     },
     [],
   );
 
-  const confirmDeleteSession = useCallback(async (hardDelete = false) => {
-    if (pendingDeletion?.kind !== 'session') {
-      return;
-    }
-
-    const { sessionId } = pendingDeletion;
-    setPendingDeletion(null);
-
+  // Shared by archive and permanent delete: the server takes the same route for
+  // both, and either way the session leaves the active lists.
+  const removeSession = useCallback(async (sessionId: string, hardDelete: boolean) => {
     try {
       const response = await api.deleteSession(sessionId, hardDelete);
 
@@ -985,17 +1002,37 @@ export function useSidebarController({
         await fetchArchivedSessions();
       } else {
         const errorText = await response.text();
-        console.error('[Sidebar] Failed to delete session:', {
+        console.error(`[Sidebar] Failed to ${hardDelete ? 'delete' : 'archive'} session:`, {
           status: response.status,
           error: errorText,
         });
-        alert(t('messages.deleteSessionFailed'));
+        alert(hardDelete
+          ? t('messages.deleteSessionFailed')
+          : t('messages.archiveSessionFailed', 'Failed to archive session. Please try again.'));
       }
     } catch (error) {
-      console.error('[Sidebar] Error deleting session:', error);
-      alert(t('messages.deleteSessionError'));
+      console.error(`[Sidebar] Error ${hardDelete ? 'deleting' : 'archiving'} session:`, error);
+      alert(hardDelete
+        ? t('messages.deleteSessionError')
+        : t('messages.archiveSessionError', 'Error archiving session. Please try again.'));
     }
-  }, [fetchArchivedSessions, onSessionDelete, pendingDeletion, t]);
+  }, [fetchArchivedSessions, onSessionDelete, t]);
+
+  // Archiving is reversible from the archive list, so it skips the confirmation
+  // that guards a permanent delete.
+  const archiveSession = useCallback((sessionId: string) => {
+    void removeSession(sessionId, false);
+  }, [removeSession]);
+
+  const confirmDeleteSession = useCallback(async () => {
+    if (pendingDeletion?.kind !== 'session') {
+      return;
+    }
+
+    const { sessionId } = pendingDeletion;
+    setPendingDeletion(null);
+    await removeSession(sessionId, true);
+  }, [pendingDeletion, removeSession]);
 
   const setProjectSessionSelection = useCallback((selection: SidebarSessionSelection) => {
     setSessionSelection(selection);
@@ -1351,6 +1388,8 @@ export function useSidebarController({
     currentTime,
     isRefreshing,
     searchFilter,
+    statusFilter,
+    statusCounts,
     deletingProjects,
     loadingMoreProjects,
     pendingDeletion,
@@ -1382,6 +1421,7 @@ export function useSidebarController({
     cancelRename,
     saveProjectName,
     showDeleteSessionConfirmation,
+    archiveSession,
     confirmDeleteSession,
     sessionSelection,
     setProjectSessionSelection,
@@ -1416,6 +1456,7 @@ export function useSidebarController({
       setConversationResults(null);
     }, []),
     setSearchFilter,
+    setStatusFilter,
     setPendingDeletion,
     setShowVersionModal,
   };

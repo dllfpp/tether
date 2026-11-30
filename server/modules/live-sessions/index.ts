@@ -2,7 +2,8 @@
 // owns, and how to deliver a turn into a job without splitting it.
 export { hiddenPathPrefixes, isHiddenProjectPath, liveSessionsService } from './services/live-sessions.service.js';
 export { resolveLiveRoute } from './services/live-routing.service.js';
-export { deliverToJob, startJobFromAgentView } from './services/live-inject.service.js';
+export { switchJobModelIfNeeded } from './services/model-switch.service.js';
+export { bypassAvailable, deliverToJob, setJobPermissionMode, startJobFromAgentView } from './services/live-inject.service.js';
 export {
   refreshAllClaudeSessionNames,
   renameClaudeSession,
@@ -26,6 +27,7 @@ export {
   answerJobPermission,
   ensureJobPermissionToken,
   pendingJobPermissions,
+  setChatPermissionMode,
   requestJobPermission,
   setJobPermissionBroadcast,
 } from './services/job-permissions.service.js';

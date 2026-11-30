@@ -1,8 +1,10 @@
 import {
   Brain,
+  ChevronsUpDown,
   Eye,
   Languages,
   Mic,
+  BellRing,
   Moon,
   Sun,
   type LucideIcon,
@@ -34,6 +36,11 @@ const TOOL_DISPLAY_TOGGLES: PreferenceToggleItem[] = [
     labelKey: 'quickSettings.showThinking',
     icon: Brain,
   },
+  {
+    key: 'expandThinking',
+    labelKey: 'quickSettings.expandThinking',
+    icon: ChevronsUpDown,
+  },
 ];
 
 const INPUT_SETTING_TOGGLES: PreferenceToggleItem[] = [
@@ -46,6 +53,11 @@ const INPUT_SETTING_TOGGLES: PreferenceToggleItem[] = [
     key: 'voiceEnabled',
     labelKey: 'quickSettings.voiceEnabled',
     icon: Mic,
+  },
+  {
+    key: 'completionSound',
+    labelKey: 'quickSettings.completionSound',
+    icon: BellRing,
   },
 ];
 

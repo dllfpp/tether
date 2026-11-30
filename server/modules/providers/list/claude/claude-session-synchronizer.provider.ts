@@ -136,6 +136,18 @@ export class ClaudeSessionSynchronizer implements IProviderSessionSynchronizer {
       return null;
     }
 
+    // A transcript a session's context was cleared off stays on disk as an
+    // earlier part of that conversation. Re-indexing it would list it as a
+    // session of its own — and for a session discovered from disk, whose app
+    // id is that transcript's id, it would hand the row back to the context
+    // the user cleared.
+    if (sessionsDb.isProviderSessionSuperseded(parsed.sessionId, this.provider)) {
+      // Cleared before this file was ever indexed: its path is not on record
+      // yet, and the history reader needs it to show that part.
+      sessionsDb.recordSupersededTranscriptPath(parsed.sessionId, this.provider, filePath);
+      return null;
+    }
+
     // The name Claude Code itself shows wins and is re-read on every change, so
     // a rename made in Claude Code (or a job renamed by the daemon) shows up
     // here instead of the first name ever stored (live-sessions module).

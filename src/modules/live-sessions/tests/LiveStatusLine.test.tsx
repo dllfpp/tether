@@ -32,6 +32,17 @@ function labelOf(info: LiveSessionInfo | null): string {
   return container.textContent ?? '';
 }
 
+test('a job not working on a turn but with work still open is Background or Scheduled', () => {
+  assert.match(labelOf(live({ state: 'done', tempo: 'idle', backgroundTasks: 1, backgroundKinds: ['local_bash'] })), /Background/);
+  assert.match(labelOf(live({ state: 'done', tempo: 'idle', backgroundTasks: 1, backgroundKinds: ['session_cron'] })), /Scheduled/);
+  // Working on a turn wins over open background work.
+  assert.match(labelOf(live({ status: 'busy', state: 'working', tempo: 'active', backgroundTasks: 2, backgroundKinds: ['local_bash', 'session_cron'] })), /Working/);
+  // Waiting for the user still comes first.
+  assert.match(labelOf(live({ state: 'blocked', tempo: 'idle', backgroundTasks: 1, backgroundKinds: ['local_bash'] })), /Waiting for you/);
+  // Nothing open: done as before.
+  assert.match(labelOf(live({ state: 'done', tempo: 'idle', backgroundTasks: 0, backgroundKinds: [] })), /Done/);
+});
+
 test('every job state is spelled out, not only colored', () => {
   assert.match(labelOf(live({ status: 'busy', state: 'working' })), /Working/);
   assert.match(labelOf(live({ state: 'blocked' })), /Waiting for you/);

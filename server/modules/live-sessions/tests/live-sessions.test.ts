@@ -129,6 +129,8 @@ test('a turn for a daemon job goes into the job, never through the provider runt
     getPendingApprovalsForSession: () => [],
     stopBackgroundTask: async () => false,
     hasBackgroundWork: () => false,
+    steer: async () => false,
+    askSideQuestion: async () => { throw new Error('unused'); },
   };
 
   try {
@@ -223,11 +225,22 @@ test('a waking job is not taken for ready', async () => {
   const { isPromptDrawn } = await import('@/modules/live-sessions/services/live-inject.service.js');
   assert.equal(isPromptDrawn('Waking session d5bd31bb…\r\n\r\n  Attaching…\r\n'), false);
   assert.equal(isPromptDrawn('● OK\r\n────\r\n❯ \r\n⏵⏵ auto mode on · ← for agents'), true);
+  assert.equal(isPromptDrawn('● OK\r\n──── 🤖 qwen coder ─\r\n❯ \r\n⏸ manual mode on · ← 3 agents'), true);
   // A job with a background shell or agent shows another status bar.
   assert.equal(isPromptDrawn('● OK\r\n────\r\n❯ \r\n⏵⏵ auto mode on · 1 shell · ↓ to manage'), true);
   assert.equal(isPromptDrawn('● OK\r\n────\r\n❯ \r\n⏵⏵ auto mode on · ← 1 agent · 1 shell · ↓ to manage'), true);
   // History replayed while waking already shows past prompts with ❯.
   assert.equal(isPromptDrawn('Waking session…\r\n❯ yes, point the dashboard button\r\n● done'), false);
+});
+
+test('the permission mode a job shows is read from its status bar, the latest one', async () => {
+  const { shownPermissionMode } = await import('@/modules/live-sessions/services/live-inject.service.js');
+  assert.equal(shownPermissionMode('❯ \r\n⏸ manual mode on · ← 3 agents'), 'manual');
+  assert.equal(shownPermissionMode('❯ \r\n⏵⏵ auto mode on · ← for agents'), 'auto');
+  assert.equal(shownPermissionMode('⏸ manual mode on\r\n…\r\n⏵⏵ accept edits on · ← for agents'), 'acceptEdits');
+  assert.equal(shownPermissionMode('⏵⏵ bypass permissions on (shift+tab to cycle)'), 'bypassPermissions');
+  assert.equal(shownPermissionMode('⏸ plan mode on'), 'plan');
+  assert.equal(shownPermissionMode('● OK'), null);
 });
 
 // A job mid-turn never goes quiet, so it is recognised by its busy footer.

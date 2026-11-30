@@ -5,6 +5,11 @@ export default {
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
+  // CloudCLI live: JS negations such as `!error` read as important-variant
+  // candidates; Tailwind then copies the matching custom rules with broken,
+  // empty selectors (css-syntax-error warnings at build time); a regex such
+  // as `[-:T]` reads as an arbitrary property.
+  blocklist: ['!error', '!user', '!container', '[-:T]'],
   theme: {
     container: {
       center: true,

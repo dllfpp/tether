@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 import { sessionsDb } from '@/modules/database/index.js';
 import { deliverToJob } from '@/modules/live-sessions/services/live-inject.service.js';
@@ -163,7 +165,15 @@ export async function renameClaudeSession(
     });
   }
 
-  if (route.mode === 'job') {
+  // A job that ended as failed has no process and cannot be woken to take
+  // `/rename`: its name (state.json, which Claude Code reads first) and the
+  // transcript's title records are written directly, as for an unowned chat.
+  const failedJob = route.mode === 'job'
+    && liveSessionsService.list().some((entry) => entry.jobId === route.jobId && entry.state === 'failed' && !entry.alive);
+  if (route.mode === 'job' && failedJob) {
+    await renameJobState(route.jobId, cleanName);
+    void liveSessionsService.refresh();
+  } else if (route.mode === 'job') {
     const result = await deliverToJob({
       jobId: route.jobId,
       text: `/rename ${cleanName}`,
@@ -192,6 +202,16 @@ export async function renameClaudeSession(
   const needsLeadingNewline = await endsWithoutNewline(row.jsonl_path);
   const payload = `${needsLeadingNewline ? '\n' : ''}${records.map((record) => JSON.stringify(record)).join('\n')}\n`;
   await fs.appendFile(row.jsonl_path, payload, 'utf8');
+}
+
+async function renameJobState(jobId: string, name: string): Promise<void> {
+  const file = path.join(os.homedir(), '.claude', 'jobs', jobId, 'state.json');
+  const state = JSON.parse(await fs.readFile(file, 'utf8')) as Record<string, unknown>;
+  state.name = name;
+  state.nameSource = 'user';
+  const temp = `${file}.tether-${process.pid}`;
+  await fs.writeFile(temp, JSON.stringify(state, null, 2));
+  await fs.rename(temp, file);
 }
 
 async function endsWithoutNewline(filePath: string): Promise<boolean> {

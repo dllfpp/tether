@@ -3,6 +3,8 @@
  * The tone is synthesized (Web Audio), so no sound file ships with the app.
  */
 
+import { readStoredUiPreferences } from '@/shared/uiPreferences';
+
 let audioContext: AudioContext | null = null;
 // The last known state of each session's job, to see the working -> done edge.
 const lastJobState = new Map<string, string>();
@@ -52,7 +54,8 @@ export function noteJobState(sessionId: string, state: string | null | undefined
   if (!state) return;
   const previous = lastJobState.get(sessionId);
   lastJobState.set(sessionId, state);
-  if (previous && WORKING_STATES.has(previous) && !WORKING_STATES.has(state)) {
+  if (previous && WORKING_STATES.has(previous) && !WORKING_STATES.has(state)
+    && readStoredUiPreferences().completionSound) {
     ringBell();
   }
 }

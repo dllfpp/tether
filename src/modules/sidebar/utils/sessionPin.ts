@@ -6,7 +6,7 @@ import { api } from '@/shared/api';
  * what moves the row, so there is no local state to update here.
  */
 export async function setSessionPinned(sessionId: string, pinned: boolean): Promise<void> {
-  const response = await api.setSessionPinned(sessionId, pinned);
+  const response = await api.setProjectSessionPinned(sessionId, pinned);
   if (!response.ok) {
     throw new Error(`Could not ${pinned ? 'pin' : 'unpin'} the conversation (${response.status}).`);
   }

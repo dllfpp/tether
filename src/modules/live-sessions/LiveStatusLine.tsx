@@ -3,7 +3,7 @@ import type { TFunction } from 'i18next';
 import type { LiveSessionInfo } from '@/shared/types';
 import { cn } from '@/shared/utils';
 
-type LiveTone = 'working' | 'blocked' | 'done' | 'failed' | 'stopped' | 'terminal';
+export type LiveTone = 'working' | 'blocked' | 'done' | 'failed' | 'stopped' | 'terminal' | 'background' | 'scheduled';
 
 // Dot and label colors per tone. The label text always accompanies the color.
 const LIVE_DOT_CLASS: Record<LiveTone, string> = {
@@ -13,6 +13,8 @@ const LIVE_DOT_CLASS: Record<LiveTone, string> = {
   failed: 'bg-red-500',
   stopped: 'bg-muted-foreground/50',
   terminal: 'bg-violet-500',
+  background: 'bg-indigo-500 ring-2 ring-indigo-500/30',
+  scheduled: 'bg-slate-400',
 };
 
 const LIVE_TEXT_CLASS: Record<LiveTone, string> = {
@@ -22,34 +24,51 @@ const LIVE_TEXT_CLASS: Record<LiveTone, string> = {
   failed: 'text-red-700 dark:text-red-300',
   stopped: 'text-muted-foreground',
   terminal: 'text-violet-700 dark:text-violet-300',
+  background: 'text-indigo-700 dark:text-indigo-300',
+  scheduled: 'text-slate-600 dark:text-slate-300',
 };
 
-function getLiveStatus(live: LiveSessionInfo, t: TFunction): { tone: LiveTone; label: string; pulse: boolean } | null {
-  if (live.kind === 'interactive') {
-    return live.alive
-      ? { tone: 'terminal', label: t('live.state.terminal', { defaultValue: 'Open in a terminal' }), pulse: false }
-      : null;
-  }
-
+/**
+ * The state a conversation's process is in, as LiveStatusLine shows it; null
+ * when there is nothing to show. Used by the sidebar's status filter too, so
+ * the filter and the label never disagree.
+ */
+export function liveTone(live: LiveSessionInfo | null | undefined): LiveTone | null {
+  if (!live) return null;
+  if (live.kind === 'interactive') return live.alive ? 'terminal' : null;
   const state = (live.state ?? '').toLowerCase();
-  if (state === 'blocked' || state.includes('input')) {
-    return { tone: 'blocked', label: t('live.state.blocked', { defaultValue: 'Waiting for you' }), pulse: true };
-  }
-  if (state === 'failed' || state === 'error') {
-    return { tone: 'failed', label: t('live.state.failed', { defaultValue: 'Failed' }), pulse: false };
+  if (state === 'blocked' || state.includes('input')) return 'blocked';
+  if (state === 'failed' || state === 'error') return 'failed';
+  // Not working on a turn, but something is still open: a session cron or
+  // loop that wakes the job by itself, or background shells and agents.
+  if (live.alive && live.tempo !== 'active') {
+    if (live.backgroundKinds?.includes('session_cron')) return 'scheduled';
+    if ((live.backgroundTasks ?? 0) > 0) return 'background';
   }
   // The daemon's state wins over the process flag: a job that ended its turn
   // stays "busy" while a background command it started keeps running.
-  if (live.alive && state === 'done') {
-    return { tone: 'done', label: t('live.state.done', { defaultValue: 'Done' }), pulse: false };
-  }
-  if (live.alive && (state === 'working' || (!state && live.status === 'busy'))) {
-    return { tone: 'working', label: t('live.state.working', { defaultValue: 'Working' }), pulse: true };
-  }
-  if (!live.alive) {
-    return { tone: 'stopped', label: t('live.state.stopped', { defaultValue: 'Stopped' }), pulse: false };
-  }
-  return { tone: 'done', label: t('live.state.done', { defaultValue: 'Done' }), pulse: false };
+  if (live.alive && state === 'done') return 'done';
+  if (live.alive && (state === 'working' || (!state && live.status === 'busy'))) return 'working';
+  if (!live.alive) return 'stopped';
+  return 'done';
+}
+
+const LIVE_LABEL: Record<LiveTone, [key: string, fallback: string]> = {
+  working: ['live.state.working', 'Working'],
+  blocked: ['live.state.blocked', 'Waiting for you'],
+  done: ['live.state.done', 'Done'],
+  failed: ['live.state.failed', 'Failed'],
+  stopped: ['live.state.stopped', 'Stopped'],
+  terminal: ['live.state.terminal', 'Open in a terminal'],
+  background: ['live.state.background', 'Background'],
+  scheduled: ['live.state.scheduled', 'Scheduled'],
+};
+
+function getLiveStatus(live: LiveSessionInfo, t: TFunction): { tone: LiveTone; label: string; pulse: boolean } | null {
+  const tone = liveTone(live);
+  if (!tone) return null;
+  const [key, fallback] = LIVE_LABEL[tone];
+  return { tone, label: t(key, { defaultValue: fallback }), pulse: tone === 'working' || tone === 'blocked' };
 }
 
 /** Whether LiveStatusLine draws anything (an ended terminal session has no state). */
