@@ -2,7 +2,7 @@ import { memo, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bot, GitBranchIcon, PencilIcon, XIcon } from 'lucide-react';
 
-import type { ChatMessage, ClaudePermissionSuggestion, PermissionGrantResult, LLMProvider,DiffLine,Project } from '@/shared/types';
+import type { ChatMessage, ClaudePermissionSuggestion, PermissionGrantResult, LLMProvider,DiffLine,Project,QuoteReference } from '@/shared/types';
 import { formatUsageLimitText, stripProposedPlanEnvelope } from '@/modules/chat/utils/chatFormatting';
 import { ToolRenderer, ToolErrorDisplay, SubagentPanel, WorkflowPanel, shouldHideToolResult } from '@/modules/chat/tools';
 import { LLMProviderLogo, Shimmer } from '@/shared/ui';
@@ -41,6 +41,11 @@ type MessageComponentProps = {
    * Absent when the provider cannot copy a transcript prefix.
    */
   onForkFromMessage?: (message: ChatMessage) => void;
+  /**
+   * Goes to the reply a quote in this turn was taken from. The message comes
+   * along because the source is looked for among the replies before it.
+   */
+  onOpenQuoteSource?: (reference: QuoteReference, message: ChatMessage) => void;
 };
 
 const COPY_HIDDEN_TOOL_NAMES = new Set(['Bash', 'Edit', 'Write', 'ApplyPatch']);
@@ -64,7 +69,7 @@ function SideQuestionDismissButton({ label, onDismiss }: { label: string; onDism
  * Rendered by chat's ChatMessagesPane and ToolGroupContainer to draw one
  * transcript entry — user turn, assistant turn, or a tool call and its result.
  */
-const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, showRawParameters, showThinking, selectedProject, provider, onEditMessage, onForkFromMessage }: MessageComponentProps) => {
+const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, showRawParameters, showThinking, selectedProject, provider, onEditMessage, onForkFromMessage, onOpenQuoteSource }: MessageComponentProps) => {
   const { t } = useTranslation('chat');
   // A side question never groups with its neighbours: it is drawn as its own
   // tinted aside regardless of what came before or after it.
@@ -105,6 +110,14 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
   // provider for.
   const isExporting = useIsExportingTranscript();
   const expandThinking = useOptionalUiPreferences()?.expandThinking ?? false;
+  // Stable across stream ticks, since it is part of what the memoized markdown
+  // render is keyed on. An exported document has no transcript to scroll.
+  const handleQuoteClick = useMemo(
+    () => (onOpenQuoteSource && !isExporting
+      ? (reference: QuoteReference) => onOpenQuoteSource(reference, message)
+      : undefined),
+    [isExporting, message, onOpenQuoteSource],
+  );
   const shouldShowUserCopyControl = !isExporting && message.type === 'user' && userCopyContent.trim().length > 0;
   const shouldShowAssistantCopyControl = !isExporting &&
     message.type === 'assistant' &&
@@ -199,6 +212,7 @@ const MessageComponent = memo(({ message, prevMessage, createDiff, onFileOpen, s
                   <Markdown
                     breaks
                     className="prose prose-sm max-w-none font-serif dark:prose-invert"
+                    onQuoteClick={handleQuoteClick}
                   >
                     {message.content}
                   </Markdown>

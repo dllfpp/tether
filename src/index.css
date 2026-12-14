@@ -715,28 +715,13 @@
     clip-path: inset(-8px -8px 0 -8px);
   }
 
+  /*
+   * No `content-visibility: auto` here: its placeholder heights resize rows
+   * during upward scrolls and WebKit/Firefox do not compensate, so the
+   * transcript jumps. LazyMessageRow already unmounts off-screen content.
+   */
   .chat-message {
     contain: layout style paint;
-  }
-
-  /* CloudCLI live: skipping off-screen messages swaps a guessed height for the
-     real one as they scroll into view, which jumps touch momentum scrolling
-     (iOS Safari). Only fine pointers (desktop) skip them. */
-  @media (pointer: fine) {
-    .chat-message {
-      content-visibility: auto;
-      contain-intrinsic-size: auto 180px;
-    }
-
-    .chat-message.assistant {
-      contain-intrinsic-size: auto 240px;
-    }
-  }
-
-  .chat-message.user,
-  .chat-message.tool,
-  .chat-message.error {
-    contain-intrinsic-size: auto 96px;
   }
 
   /* Mobile touch optimization and safe areas */

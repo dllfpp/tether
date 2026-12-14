@@ -20,6 +20,8 @@ export type UiPreferences = {
   sidebarVisible: boolean;
   keepProjectsExpanded: boolean;
   voiceEnabled: boolean;
+  /** Says the project and session name after the notification sound. */
+  speakSessionNames: boolean;
 };
 
 export type UiPreferenceKey = keyof UiPreferences;
@@ -38,6 +40,7 @@ const DEFAULTS: UiPreferences = {
   keepProjectsExpanded: false,
   // CloudCLI live: on by default; the mic still shows only with a transcription backend.
   voiceEnabled: true,
+  speakSessionNames: false,
 };
 
 const PREFERENCE_KEYS = Object.keys(DEFAULTS) as UiPreferenceKey[];
